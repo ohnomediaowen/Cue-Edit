@@ -6,6 +6,7 @@ const { Readable } = require('stream');
 const { spawn, spawnSync } = require('child_process');
 const { readManifest, buildProject, videoFiles } = require('../core/session');
 const { buildExportArgs, FORMATS } = require('../core/export');
+const crypto = require('crypto');
 
 const SRC = path.join(__dirname, '..');
 const MIME = { '.html': 'text/html', '.js': 'text/javascript', '.css': 'text/css', '.png': 'image/png', '.svg': 'image/svg+xml', '.mp4': 'video/mp4', '.mkv': 'video/x-matroska', '.webm': 'video/webm', '.mov': 'video/quicktime', '.wav': 'audio/wav', '.flac': 'audio/flac', '.mp3': 'audio/mpeg', '.m4a': 'audio/mp4', '.jpg': 'image/jpeg', '.jpeg': 'image/jpeg' };
@@ -49,7 +50,12 @@ function probe(file) {
   return { duration: dur, hasVideo: !!size, width: size ? +size[1] : 0, height: size ? +size[2] : 0, hasAudio: /Audio:/.test(r.stderr || '') };
 }
 
+// Saved edits live next to the recording so reopening it brings everything back.
+const savePath = (dir) => path.join(dir, 'cue-edit-project.json');
 function loadSession(dir) {
+  try {
+    if (fs.existsSync(savePath(dir))) { const p = JSON.parse(fs.readFileSync(savePath(dir), 'utf8')); if (p && p.views) { p.sessionDir = dir; return p; } }
+  } catch (e) { /* damaged save: fall back to the original recording */ }
   const manifest = readManifest(dir);
   const durations = {};
   for (const f of videoFiles(dir, manifest)) { try { durations[f] = probe(f).duration; } catch (e) { durations[f] = 0; } }
@@ -137,6 +143,44 @@ app.whenReady().then(() => {
     peakCache.set(file, job);
     return job;
   });
+  // Autosave of the edit.
+  ipcMain.handle('project:save', (_e, dir, project) => { try { fs.mkdirSync(dir, { recursive: true }); const tmp = savePath(dir) + '.tmp'; fs.writeFileSync(tmp, JSON.stringify(project)); fs.renameSync(tmp, savePath(dir)); return true; } catch (e) { return false; } });
+  ipcMain.handle('project:new', () => { const dir = path.join(app.getPath('documents'), 'Cue Edit', `Project ${new Date().toISOString().slice(0, 19).replace('T', ' ').replace(/:/g, '-')}`); fs.mkdirSync(dir, { recursive: true }); return dir; });
+  ipcMain.handle('project:discard-save', (_e, dir) => { try { fs.unlinkSync(savePath(dir)); } catch (e) { /* none */ } return true; });
+
+  // A small copy of each video that plays smoothly while editing (MKV and big files don't scrub well in a
+  // browser). Exports always use the original file.
+  const proxyJobs = new Map();
+  ipcMain.handle('proxy:get', (_e, file) => {
+    let st; try { st = fs.statSync(file); } catch (e) { return null; }
+    const key = crypto.createHash('sha1').update(`${file}|${st.size}|${st.mtimeMs}`).digest('hex').slice(0, 16);
+    const out = path.join(app.getPath('userData'), 'proxies', `${key}.mp4`);
+    if (fs.existsSync(out)) return out;
+    if (proxyJobs.has(key)) return proxyJobs.get(key);
+    fs.mkdirSync(path.dirname(out), { recursive: true });
+    const tmp = out + '.part.mp4';
+    const job = new Promise((resolve) => {
+      const p = spawn(ffmpegPath, ['-hide_banner', '-loglevel', 'error', '-y', '-i', file, '-an', '-vf', 'scale=-2:540', '-c:v', 'libx264', '-preset', 'ultrafast', '-crf', '27', '-g', '15', '-pix_fmt', 'yuv420p', '-movflags', '+faststart', tmp], { windowsHide: true });
+      p.on('error', () => resolve(null));
+      p.on('exit', (c) => { proxyJobs.delete(key); if (c === 0) { try { fs.renameSync(tmp, out); resolve(out); } catch (e) { resolve(null); } } else { try { fs.unlinkSync(tmp); } catch (e) { /* none */ } resolve(null); } });
+    });
+    proxyJobs.set(key, job);
+    return job;
+  });
+
+  // Recording from an input device: the editor streams audio blocks here and we write a WAV as it comes.
+  const takes = new Map();
+  const wavHeader = (rate, ch, bytes) => { const b = Buffer.alloc(44); b.write('RIFF', 0); b.writeUInt32LE(36 + bytes, 4); b.write('WAVEfmt ', 8); b.writeUInt32LE(16, 16); b.writeUInt16LE(3, 20); b.writeUInt16LE(ch, 22); b.writeUInt32LE(rate, 24); b.writeUInt32LE(rate * ch * 4, 28); b.writeUInt16LE(ch * 4, 32); b.writeUInt16LE(32, 34); b.write('data', 36); b.writeUInt32LE(bytes, 40); return b; };
+  ipcMain.handle('rec:open', (_e, { dir, name, rate, channels }) => {
+    const folder = path.join(dir, 'Recorded'); fs.mkdirSync(folder, { recursive: true });
+    let n = 1, file; do { file = path.join(folder, `${name} ${n++}.wav`); } while (fs.existsSync(file));
+    const fd = fs.openSync(file, 'w'); fs.writeSync(fd, wavHeader(rate, channels, 0));
+    const id = `r${takes.size + 1}-${Date.now()}`;
+    takes.set(id, { fd, file, rate, channels, bytes: 0, timer: setInterval(() => { try { fs.writeSync(fd, wavHeader(rate, channels, takes.get(id).bytes), 0, 44, 0); } catch (e) { /* closed */ } }, 5000) });
+    return { id, file };
+  });
+  ipcMain.on('rec:chunk', (_e, id, buf) => { const t = takes.get(id); if (!t) return; const b = Buffer.from(buf.buffer ? buf.buffer.slice(buf.byteOffset, buf.byteOffset + buf.byteLength) : buf); try { fs.writeSync(t.fd, b, 0, b.length, 44 + t.bytes); t.bytes += b.length; } catch (e) { /* disk full etc */ } });
+  ipcMain.handle('rec:close', (_e, id) => { const t = takes.get(id); if (!t) return null; clearInterval(t.timer); try { fs.writeSync(t.fd, wavHeader(t.rate, t.channels, t.bytes), 0, 44, 0); fs.closeSync(t.fd); } catch (e) { /* ignore */ } takes.delete(id); return { file: t.file, seconds: t.bytes / (t.rate * t.channels * 4) }; });
   ipcMain.handle('shell:show', (_e, f) => shell.showItemInFolder(f));
   createWindow();
   for (const a of process.argv.slice(1)) { const d = sessionFromUrl(a); if (d) { pendingSession = d; break; } }

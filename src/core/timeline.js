@@ -105,6 +105,73 @@ function addMedia(p, view, { src, kind, dur, start = 0, label }) {
 }
 
 // Volume (0..1) of a clip at timeline time t: fades only; the track fader is applied by the caller.
+// ---------- tracks and clip moves ----------
+const TRACK_COLORS = ['#4fd1a5', '#f2b84b', '#ff8fa3', '#6ee0f0', '#c0c8d6', '#9be564', '#ffa86b', '#8fa8ff'];
+// A track made by the user. With the link on it appears in both edits (same key, so they stay twins).
+function addTrack(p, view, { kind = 'audio', name } = {}) {
+  const key = uid('t');
+  const n = p.views[view].tracks.filter((t) => t.kind === kind).length + 1;
+  const color = kind === 'video' ? '#f2b84b' : TRACK_COLORS[(p.views[view].tracks.length) % TRACK_COLORS.length];
+  const made = [];
+  for (const v of targets(p, view)) {
+    const t = { id: `${v}-${key}`, kind, name: name || (kind === 'video' ? `Video ${n}` : `Audio ${n}`), sub: 'added', color, gain: 1, muted: false, solo: false, arm: false, extra: true, extraKey: key, clips: [] };
+    p.views[v].tracks.push(t); made.push(t);
+  }
+  return made.find((t) => t.id.startsWith(view)) || made[0];
+}
+function removeTrack(p, view, trackId) {
+  for (const v of targets(p, view)) p.views[v].tracks = p.views[v].tracks.filter((t) => t.id.slice(2) !== trackId.slice(2) || (!p.link && v !== view));
+}
+function renameTrack(p, view, trackId, name) {
+  for (const v of targets(p, view)) for (const t of p.views[v].tracks) if (t.id.slice(2) === trackId.slice(2) && (p.link || v === view)) t.name = name;
+}
+// The same clip in the other edit (same track key, source and place), when the link is on.
+function twinClips(p, view, trackId, clip) {
+  if (!p.link) return [];
+  const ov = view === 'h' ? 'v' : 'h';
+  const tr = p.views[ov].tracks.find((x) => x.id.slice(2) === trackId.slice(2));
+  const m = tr && tr.clips.find((x) => x.src === clip.src && Math.abs(x.start - clip.start) < 0.01 && Math.abs(x.dur - clip.dur) < 0.01 && Math.abs(x.srcIn - clip.srcIn) < 0.01);
+  return m ? [m] : [];
+}
+function findClip(p, view, trackId, clipId) {
+  const t = p.views[view].tracks.find((x) => x.id === trackId); const c = t && t.clips.find((x) => x.id === clipId);
+  return c ? { t, c } : null;
+}
+function moveClip(p, view, trackId, clipId, start) {
+  const f = findClip(p, view, trackId, clipId); if (!f) return;
+  const twins = twinClips(p, view, trackId, f.c);
+  const s = Math.max(0, start);
+  f.c.start = s; for (const m of twins) m.start = s;
+}
+// Pull one edge of a clip in or out. Fades stay inside the new length.
+function trimClip(p, view, trackId, clipId, side, t) {
+  const f = findClip(p, view, trackId, clipId); if (!f) return;
+  const twins = twinClips(p, view, trackId, f.c);
+  const apply = (c, ref) => {
+    if (side === 'left') {
+      const lo = Math.max(ref.start - ref.srcIn, 0);                 // can't reveal before the file starts
+      const ns = Math.min(Math.max(t, lo), ref.start + ref.dur - 0.05);
+      c.srcIn = ref.srcIn + (ns - ref.start); c.dur = ref.start + ref.dur - ns; c.start = ns;
+    } else {
+      c.dur = Math.max(0.05, t - ref.start);
+      if (ref.maxDur) c.dur = Math.min(c.dur, ref.maxDur - ref.srcIn);
+    }
+    c.fadeIn = Math.min(c.fadeIn, c.dur); c.fadeOut = Math.min(c.fadeOut, c.dur - c.fadeIn);
+  };
+  const ref = { ...f.c };
+  apply(f.c, ref); for (const m of twins) apply(m, { ...m });
+}
+// Make room on one track for new material (used when recording over something).
+function clearRange(track, a, b) {
+  splitTrackAt(track, a); splitTrackAt(track, b);
+  track.clips = track.clips.filter((c) => !(c.start >= a - EPS && end(c) <= b + EPS));
+}
+function addClip(p, view, trackId, clip, { replace = false } = {}) {
+  const t = p.views[view].tracks.find((x) => x.id === trackId); if (!t) return null;
+  if (replace) clearRange(t, clip.start, end(clip));
+  t.clips.push(clip); return clip;
+}
+
 function clipGainAt(c, t) {
   if (t < c.start || t > end(c)) return 0;
   let g = c.gain;
@@ -114,4 +181,4 @@ function clipGainAt(c, t) {
 }
 const clipAt = (track, t) => track.clips.find((c) => t >= c.start - EPS && t < end(c) - EPS) || null;
 
-module.exports = { FADE_CURVES, curveProgress, fadeGain, VIEWS, makeClip, makeProject, splitClip, razor, deleteRange, setFade, addMedia, clipGainAt, clipAt, duration, end };
+module.exports = { addTrack, removeTrack, renameTrack, twinClips, findClip, moveClip, trimClip, clearRange, addClip, FADE_CURVES, curveProgress, fadeGain, VIEWS, makeClip, makeProject, splitClip, razor, deleteRange, setFade, addMedia, clipGainAt, clipAt, duration, end };

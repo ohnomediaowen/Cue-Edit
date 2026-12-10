@@ -1,7 +1,7 @@
 {
   "name": "cue-edit",
   "productName": "Cue Edit",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "description": "Post-production editor for Cue Stream recordings",
   "main": "src/main/main.js",
   "author": "Oh No Media",

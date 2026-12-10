@@ -50,9 +50,9 @@ function buildExportArgs(view, [a, b], out, opts = {}) {
 
   const alabels = [];
   let k = 0;
-  const hasSolo = opts.solo && opts.solo.length;
+  const hasSolo = view.tracks.some((t) => t.solo);
   for (const t of view.tracks) {
-    if (t.muted || (hasSolo && !opts.solo.includes(t.id))) continue;
+    if (t.muted || (hasSolo && !t.solo)) continue;
     if (t.kind === 'video' && !t.clips.some((c) => c.kind === 'video')) continue;
     for (const c of t.clips) {
       if (c.kind === 'image') continue;

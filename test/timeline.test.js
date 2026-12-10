@@ -61,3 +61,39 @@ test('added media shows in both edits when linked', () => {
   T.addMedia(p, 'h', { src: 'x.png', kind: 'image', dur: 5, start: 10, label: 'x' });
   assert.equal(p.views.h.tracks.length, 3); assert.equal(p.views.v.tracks.length, 3);
 });
+
+test('tracks: add and remove in both edits when linked, only one when not', () => {
+  const p = proj(true);
+  const t = T.addTrack(p, 'h', { kind: 'audio', name: 'Voice over' });
+  assert.equal(p.views.h.tracks.length, 3); assert.equal(p.views.v.tracks.length, 3);
+  T.removeTrack(p, 'h', t.id);
+  assert.equal(p.views.h.tracks.length, 2); assert.equal(p.views.v.tracks.length, 2);
+  p.link = false;
+  const u = T.addTrack(p, 'v', { kind: 'audio' });
+  assert.equal(p.views.v.tracks.length, 3); assert.equal(p.views.h.tracks.length, 2);
+  T.removeTrack(p, 'v', u.id);
+  assert.equal(p.views.v.tracks.length, 2);
+});
+
+test('move and trim: linked twins follow, trims stay inside the source', () => {
+  const p = proj(true);
+  const c = p.views.h.tracks[1].clips[0];
+  T.razor(p, 'h', 50);
+  const right = p.views.h.tracks[1].clips[1];
+  T.moveClip(p, 'h', 'h-a0', right.id, 70);
+  assert.equal(right.start, 70);
+  assert.equal(p.views.v.tracks[1].clips[1].start, 70);
+  T.trimClip(p, 'h', 'h-a0', right.id, 'left', 60);       // pulling the left edge to 60 (from 70) can't reveal source before srcIn
+  assert.ok(right.srcIn <= 50 + 1e-9 && right.start >= 70 - 20);
+  T.trimClip(p, 'h', 'h-a0', right.id, 'right', 80);
+  assert.ok(Math.abs(right.start + right.dur - 80) < 1e-6);
+  void c;
+});
+
+test('record over a region clears what was there', () => {
+  const p = proj(false);
+  const tr = p.views.h.tracks[1];
+  T.addClip(p, 'h', 'h-a0', T.makeClip({ kind: 'audio', src: 'take.wav', start: 10, dur: 5 }), { replace: true });
+  assert.equal(T.clipAt(tr, 12).src, 'take.wav');
+  assert.equal(T.clipAt(tr, 5).src, 'a.wav'); assert.equal(T.clipAt(tr, 20).src, 'a.wav');
+});

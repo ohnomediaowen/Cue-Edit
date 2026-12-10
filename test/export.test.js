@@ -62,3 +62,15 @@ test('a real clip export produces a playable MP4 with sound (needs ffmpeg)', { s
   const r = spawnSync(ff, buildExportArgs(p.views.h, [0, 5], wav, { format: 'flac' }), { encoding: 'utf8' });
   assert.equal(r.status, 0, r.stderr);
 });
+
+test('an older session with no videos listed still finds its video by file name', () => {
+  const { dir } = makeSession();
+  const m = readManifest(dir); m.videos = [];
+  fs.renameSync(path.join(path.dirname(dir), '2026-12-10 00-00-00 Horizontal.mkv'), path.join(path.dirname(dir), '2026-12-09 23-59-58 Horizontal.mkv'));
+  const p = buildProject(dir, m, { [path.join(path.dirname(dir), '2026-12-09 23-59-58 Horizontal.mkv')]: 6 });
+  const v = p.views.h.tracks[0].clips[0];
+  assert.equal(v.start, 0);                                   // video starts 2 s before the audio, so the audio is pushed later
+  assert.equal(p.views.h.tracks[1].clips[0].start, 2);
+  assert.match(p.note, /found by file name/);
+  assert.equal(p.views.v.tracks[0].clips.length, 0);          // no vertical file was recorded
+});
