@@ -1,0 +1,30 @@
+{
+  "name": "cue-edit",
+  "productName": "Cue Edit",
+  "version": "0.1.0",
+  "description": "Post-production editor for Cue Stream recordings",
+  "main": "src/main/main.js",
+  "author": "Oh No Media",
+  "license": "MIT",
+  "scripts": {
+    "start": "electron .",
+    "test": "node --test test/*.test.js",
+    "dist": "electron-builder --publish never"
+  },
+  "dependencies": { "ffmpeg-static": "^5.3.0" },
+  "devDependencies": { "electron": "^44.7.2", "electron-builder": "^26.15.3" },
+  "build": {
+    "appId": "com.ohnomedia.cueedit",
+    "productName": "Cue Edit",
+    "artifactName": "Cue-Edit-${version}-${os}-${arch}.${ext}",
+    "directories": { "buildResources": "build", "output": "dist" },
+    "files": ["src/**/*", "package.json"],
+    "asarUnpack": ["node_modules/ffmpeg-static/**"],
+    "protocols": [{ "name": "Cue Edit session", "schemes": ["cue-edit"] }],
+    "mac": { "target": ["dmg", "zip"], "category": "public.app-category.video", "icon": "build/icon.png", "identity": null, "hardenedRuntime": false },
+    "dmg": { "title": "Cue Edit ${version}" },
+    "win": { "target": [{ "target": "nsis", "arch": ["x64"] }], "icon": "build/icon.png" },
+    "nsis": { "oneClick": false, "perMachine": false, "allowToChangeInstallationDirectory": true, "createDesktopShortcut": true, "shortcutName": "Cue Edit", "artifactName": "Cue-Edit-Setup-${version}.${ext}" },
+    "linux": { "target": ["AppImage"], "category": "AudioVideo", "icon": "build/icon.png" }
+  }
+}

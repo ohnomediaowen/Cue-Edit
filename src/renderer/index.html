@@ -1,0 +1,26 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><title>Cue Edit</title>
+<link rel="stylesheet" href="styles.css">
+<script>var module = { exports: {} };</script>
+<script src="ce://core/timeline.js"></script>
+<script>window.T = module.exports;</script>
+</head><body>
+<header id="top">
+  <div class="brand">Cue Edit</div><div id="sessionName" class="muted">No recording open</div>
+  <nav id="tabs"><button id="tabH" class="tab on-h">Horizontal edit <span>16:9</span></button><button id="tabV" class="tab">Vertical edit <span>9:16</span></button></nav>
+  <span class="grow"></span>
+  <button id="btnOpen" class="btn">Open recording…</button><button id="btnQuick" class="btn">Quick clip</button><button id="btnExport" class="btn primary">Export</button>
+</header>
+<main id="mid">
+  <aside id="bin"><h3>Session from Cue Stream</h3><div id="binSession" class="list"></div><h3>Your files</h3><button id="btnAdd" class="btn dashed">+ Add video, image or audio</button><div id="binExtra" class="list"></div></aside>
+  <section id="preview"><div id="stage"><video id="vid" muted playsinline></video><img id="img" alt=""><div id="empty">Open a Cue Stream recording to begin.<br><span class="muted">Record in Cue Stream, then press “Open in Cue Edit”.</span></div></div>
+    <div id="transport"><button id="btnPlay" class="btn">Play</button><span id="timeNow">0:00.0</span><span class="muted">/ <span id="timeTotal">0:00.0</span></span></div></section>
+  <aside id="inspector"><h3>Mixer</h3><div id="mixer"></div><h3>Selected clip fades</h3><div id="fades" class="muted">Click a clip on the timeline.</div></aside>
+</main>
+<section id="tl">
+  <div id="tools"><button class="btn tool on" data-tool="select">Select</button><button class="btn tool" data-tool="razor">Razor</button><button class="btn" id="btnRipple">Ripple delete</button><button class="btn" id="btnGap">Delete (leave gap)</button><button class="btn" id="btnUndo">Undo</button><span class="grow"></span><button id="btnLink" class="pill on">Linked: edits apply to both</button><span class="muted">Zoom</span><input id="zoom" type="range" min="0.2" max="12" step="0.1" value="2"></div>
+  <div id="tlScroll"><div id="tlInner"><div id="ruler"></div><div id="tracks"></div><div id="selBox"></div><div id="head"></div></div></div>
+</section>
+<div id="menu" hidden></div><div id="modal" hidden></div><div id="toasts"></div>
+<script type="module" src="app.js"></script>
+</body></html>
