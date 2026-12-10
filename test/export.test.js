@@ -6,7 +6,8 @@ const T = require('../src/core/timeline');
 const { buildExportArgs } = require('../src/core/export');
 const { buildProject, readManifest } = require('../src/core/session');
 
-const ff = ['/usr/local/bin/ffmpeg', 'ffmpeg'].find((f) => spawnSync(f, ['-version']).status === 0);
+let bundled = null; try { bundled = require('ffmpeg-static'); } catch (e) { /* not installed */ }
+const ff = [bundled, '/usr/local/bin/ffmpeg', 'ffmpeg'].filter(Boolean).find((f) => spawnSync(f, ['-version']).status === 0);
 
 function makeSession() {
   const root = fs.mkdtempSync(path.join(os.tmpdir(), 'ce-'));
@@ -22,7 +23,7 @@ function makeSession() {
   return { root, dir };
 }
 
-test('session loads into two edits with a video and a track per stem', () => {
+test('session loads into two edits with a video and a track per stem', { skip: !ff }, () => {
   const { dir } = makeSession();
   const p = buildProject(dir, readManifest(dir), { [path.join(path.dirname(dir), '2026-12-10 00-00-00 Horizontal.mkv')]: 6, [path.join(path.dirname(dir), '2026-12-10 00-00-00 Vertical.mkv')]: 6 });
   assert.equal(p.views.h.tracks.length, 3); assert.equal(p.views.v.tracks[0].clips[0].dur, 6);
